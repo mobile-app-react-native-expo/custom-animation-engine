@@ -1,17 +1,16 @@
-import { StyleSheet, Text, View } from "react-native";
+import HomeScreenComp from "@/components/HomeScreenCom";
+import { StatusBar, StyleSheet } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 
 export default function HomeScreen() {
   return (
-    <View style={styles.container}>
-      <Text>Hello</Text>
-    </View>
+    <SafeAreaView style={styles.container}>
+      <StatusBar barStyle={"light-content"} />
+      <HomeScreenComp />
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    justifyContent: "center",
-    alignItems: "center",
-  },
+  container: { flex: 1, backgroundColor: "#0B0F14" },
 });
