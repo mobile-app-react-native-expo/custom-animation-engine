@@ -1,28 +1,29 @@
 import React, { useRef, useState } from "react";
 import { PanResponder, Pressable, StyleSheet, Text, View } from "react-native";
-import Animated, {
-  useSharedValue,
-  useAnimatedStyle,
-  withSpring,
-  useAnimatedReaction,
-  runOnJS,
-} from "react-native-reanimated";
-
 import {
   Gesture,
   GestureDetector,
+  ScrollView,
 } from "react-native-gesture-handler";
-import { blockJs } from "../utils/stress";
+import Animated, {
+  runOnJS,
+  useAnimatedReaction,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+} from "react-native-reanimated";
 
 type Props = {
   onBack: () => void;
 };
 
+type Stress = "off" | "light" | "medium" | "heavy";
+
 export default function Lab03FrameBudgetMeasurement({ onBack }: Props) {
-  const [heavy, setHeavy] = useState(false);
+  const [stress, setStress] = useState<Stress>("off");
 
   return (
-    <View style={styles.container}>
+    <ScrollView style={styles.container}>
       <Pressable onPress={onBack}>
         <Text style={styles.back}>‹ Back</Text>
       </Pressable>
@@ -32,41 +33,91 @@ export default function Lab03FrameBudgetMeasurement({ onBack }: Props) {
         Understand 16ms rendering constraints under gesture load.
       </Text>
 
-      <JsGestureSection heavy={heavy} />
-      <UiGestureSection heavy={heavy} />
+      <JsGestureSection stress={stress} />
+      <UiGestureSection stress={stress} />
 
-      <Pressable
-        style={styles.toggleBtn}
-        onPress={() => {
-          setHeavy((p) => !p);
-          if (!heavy) blockJs(1500);
-        }}
-      >
-        <Text style={styles.toggleText}>
-          {heavy ? "Disable" : "Enable"} Heavy JS Load
-        </Text>
-      </Pressable>
-    </View>
+      {/* Stress controls */}
+      <View style={styles.pillsRow}>
+        {(["off", "light", "medium", "heavy"] as const).map((s) => (
+          <Pressable
+            key={s}
+            onPress={() => setStress(s)}
+            style={[styles.pill, stress === s && styles.pillActive]}
+          >
+            <Text
+              style={[styles.pillText, stress === s && styles.pillTextActive]}
+            >
+              {s.toUpperCase()}
+            </Text>
+          </Pressable>
+        ))}
+      </View>
+
+      <Text style={styles.note}>
+        Tip: turn on RN Performance Monitor and compare UI FPS vs JS FPS.
+      </Text>
+    </ScrollView>
   );
 }
 
 /* -------------------- 🔴 JS VERSION -------------------- */
 
-function JsGestureSection({ heavy }: { heavy: boolean }) {
+function JsGestureSection({ stress }: { stress: Stress }) {
   const [position, setPosition] = useState(0);
+
   const renderCount = useRef(0);
   renderCount.current++;
 
+  // frame-time approximation on JS side
+  const lastMoveTs = useRef<number | null>(null);
+  const maxDelta = useRef(0);
+  const avgWindow = useRef<number[]>([]);
+  const [avgDelta, setAvgDelta] = useState(0);
+
+  const loadIters =
+    stress === "light"
+      ? 50_000
+      : stress === "medium"
+        ? 200_000
+        : stress === "heavy"
+          ? 500_000
+          : 0;
+
   const panResponder = PanResponder.create({
     onMoveShouldSetPanResponder: () => true,
+
     onPanResponderMove: (_, gestureState) => {
+      // update position (JS-driven = causes re-render)
       setPosition(gestureState.dx);
-      if (heavy) {
-        for (let i = 0; i < 200000; i++) {}
+
+      // measure delta between move events (rough signal of lag / missed budget)
+      const now = Date.now();
+      if (lastMoveTs.current != null) {
+        const dt = now - lastMoveTs.current;
+        maxDelta.current = Math.max(maxDelta.current, dt);
+
+        avgWindow.current.push(dt);
+        if (avgWindow.current.length > 20) avgWindow.current.shift();
+
+        const sum = avgWindow.current.reduce((a, b) => a + b, 0);
+        setAvgDelta(Math.round(sum / avgWindow.current.length));
+      }
+      lastMoveTs.current = now;
+
+      // apply stress (simulate heavy JS work during gesture)
+      if (loadIters > 0) {
+        for (let i = 0; i < loadIters; i++) {}
       }
     },
+
     onPanResponderRelease: () => {
       setPosition(0);
+
+      // reset measurement window
+      lastMoveTs.current = null;
+      maxDelta.current = 0;
+      avgWindow.current = [];
+      setAvgDelta(0);
     },
   });
 
@@ -83,16 +134,23 @@ function JsGestureSection({ heavy }: { heavy: boolean }) {
 
       <Text style={styles.metric}>Position: {Math.round(position)}</Text>
       <Text style={styles.metric}>Render Count: {renderCount.current}</Text>
-      <Text style={styles.metric}>JS Blocked: {heavy ? "YES" : "NO"}</Text>
+      <Text style={styles.metric}>JS Stress: {stress.toUpperCase()}</Text>
+      <Text style={styles.metric}>Avg Δt (ms): {avgDelta}</Text>
+      <Text style={styles.metric}>Max Δt (ms): {maxDelta.current}</Text>
     </View>
   );
 }
 
 /* -------------------- 🟢 UI VERSION -------------------- */
 
-function UiGestureSection({ heavy }: { heavy: boolean }) {
+function UiGestureSection({ stress }: { stress: Stress }) {
+  // note: stress does not affect this card directly.
+  // stress is only to show "even if JS is heavy, UI-thread gesture stays smooth".
   const translateX = useSharedValue(0);
+
+  // we only sync position to JS for display (not required for animation)
   const [sharedPos, setSharedPos] = useState(0);
+
   const renderCount = useRef(0);
   renderCount.current++;
 
@@ -104,11 +162,9 @@ function UiGestureSection({ heavy }: { heavy: boolean }) {
       translateX.value = withSpring(0);
     });
 
-  const animatedStyle = useAnimatedStyle(() => {
-    return {
-      transform: [{ translateX: translateX.value }],
-    };
-  });
+  const animatedStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: translateX.value }],
+  }));
 
   useAnimatedReaction(
     () => translateX.value,
@@ -131,6 +187,7 @@ function UiGestureSection({ heavy }: { heavy: boolean }) {
 
       <Text style={styles.metric}>Shared Position: {sharedPos}</Text>
       <Text style={styles.metric}>React Renders: {renderCount.current}</Text>
+      <Text style={styles.metric}>Current Stress: {stress.toUpperCase()}</Text>
     </View>
   );
 }
@@ -188,15 +245,38 @@ const styles = StyleSheet.create({
   metric: {
     color: "#A9B7D0",
     fontSize: 13,
+    marginTop: 2,
   },
-  toggleBtn: {
-    backgroundColor: "#2563EB",
-    paddingVertical: 14,
-    borderRadius: 14,
-    alignItems: "center",
+
+  pillsRow: {
+    flexDirection: "row",
+    gap: 8,
+    marginTop: 6,
   },
-  toggleText: {
+  pill: {
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: "#1E2A3A",
+    backgroundColor: "#0E1522",
+  },
+  pillActive: {
+    backgroundColor: "#16243A",
+    borderColor: "#2A4A78",
+  },
+  pillText: {
+    color: "#A9B7D0",
+    fontSize: 12,
+    fontWeight: "700",
+  },
+  pillTextActive: {
     color: "white",
-    fontWeight: "800",
+  },
+
+  note: {
+    color: "#5F7496",
+    fontSize: 12,
+    marginTop: 12,
   },
 });
