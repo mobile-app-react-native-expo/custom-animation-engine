@@ -4,8 +4,9 @@ import LabCard from "../components/LabCard";
 import Lab01JsThreadJank from "./Lab01JsThreadJank";
 import Lab02GestureLatency from "./Lab02GestureLatency";
 import Lab03FrameBudgetMeasurement from "./Lab03FrameBudgetMeasurement";
-
-type Screen = "home" | "lab01" | "lab02" | "lab03";
+import Lab04SwipeArchitecture from "./Lab04SwipeArchitecture";
+import Lab05BottomSheet from "./Lab05BottomSheet";
+type Screen = "home" | "lab01" | "lab02" | "lab03" | "lab04" | "lab05";
 
 export default function HomeScreenComp() {
   const [screen, setScreen] = useState<Screen>("home");
@@ -19,6 +20,12 @@ export default function HomeScreenComp() {
 
   if (screen === "lab03") {
     return <Lab03FrameBudgetMeasurement onBack={() => setScreen("home")} />;
+  }
+  if (screen === "lab04") {
+    return <Lab04SwipeArchitecture onBack={() => setScreen("home")} />;
+  }
+  if (screen === "lab05") {
+    return <Lab05BottomSheet onBack={() => setScreen("home")} />;
   }
   return (
     <View style={styles.container}>
@@ -41,6 +48,16 @@ export default function HomeScreenComp() {
         title="Lab03 — Frame Budget Measurement"
         description="Measure render count, frame timing, and JS load impact during gestures."
         onPress={() => setScreen("lab03")}
+      />
+      <LabCard
+        title="Lab04 — Swipe Architecture"
+        description="Production swipe: thresholds + velocity + UI-thread animations."
+        onPress={() => setScreen("lab04")}
+      />
+      <LabCard
+        title="Lab05 — Production Bottom Sheet"
+        description="Snap points + velocity snapping + backdrop (UI-thread)."
+        onPress={() => setScreen("lab05")}
       />
     </View>
   );
